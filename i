@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bootstrap das minhas maquinas (macOS / Arch Linux).
+# Bootstrap das minhas maquinas (macOS / Arch Linux / Fedora Asahi).
 #
 #   curl -fsSL wladmirjunior.github.io/i | sh
 #
@@ -73,14 +73,41 @@ install_1password_arch() {
     rm -rf "$tmp"
 }
 
+# Sem RPM pra aarch64: tarball oficial, com a assinatura conferida.
+install_1password_fedora_arm() {
+    command -v 1password >/dev/null 2>&1 && return 0
+    say "instalando 1Password (vai pedir a senha do sudo)"
+    sudo dnf install -y git tar gzip gnupg2 </dev/tty
+    url="https://downloads.1password.com/linux/tar/stable/aarch64/1password-latest.tar.gz"
+    fpr="3FEF9748469ADBE15DA7CA80AC2D62742012EA22"
+    tmp="$(mktemp -d)"
+    mkdir -m 700 "$tmp/gpg"
+    mkdir "$tmp/app"
+    curl -fsSL --retry 3 -o "$tmp/1p.tar.gz" "$url" || die "falhou baixar o 1Password"
+    curl -fsSL --retry 3 -o "$tmp/1p.sig" "$url.sig" || die "falhou baixar a assinatura do 1Password"
+    curl -fsSL https://downloads.1password.com/linux/keys/1password.asc | gpg --homedir "$tmp/gpg" -q --import
+    gpg --homedir "$tmp/gpg" --status-fd 1 --verify "$tmp/1p.sig" "$tmp/1p.tar.gz" 2>/dev/null \
+        | grep -q "^\[GNUPG:\] VALIDSIG .*$fpr" || die "assinatura do 1Password nao confere"
+    tar -xzf "$tmp/1p.tar.gz" -C "$tmp/app" --strip-components=1
+    sudo mkdir -p /opt/1Password
+    sudo cp -r --no-preserve=ownership "$tmp/app/." /opt/1Password/
+    (cd /opt/1Password && sudo ./after-install.sh)
+    rm -rf "$tmp"
+}
+
 case "$os" in
     Darwin)
         install_1password_mac
         install_clt_mac
         ;;
     Linux)
-        [ -f /etc/arch-release ] || die "so Arch e suportado no Linux por enquanto"
-        install_1password_arch
+        if [ -f /etc/arch-release ]; then
+            install_1password_arch
+        elif [ -f /etc/fedora-release ] && [ "$(uname -m)" = aarch64 ]; then
+            install_1password_fedora_arm
+        else
+            die "no Linux, so Arch e Fedora ARM (Asahi) sao suportados por enquanto"
+        fi
         ;;
 esac
 
